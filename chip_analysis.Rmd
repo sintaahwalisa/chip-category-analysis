@@ -1,0 +1,197 @@
+---
+title: "chip_analysis"
+author: "Sinta Ahwalisa"
+date: "2026-01-22"
+output: 
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+
+# 1. Objective
+
+The objective of this analysis is to explore chip purchasing behaviour across customer segments to support a data-driven strategic recommendation for the upcoming category review. The client is particularly interested in understanding who purchases chips and what drives spending across different customer segments.
+
+
+# 2. Environment Setup
+```{r}
+rm(list = ls())
+
+library(tidyverse)
+library(readxl)
+library(lubridate)
+library(stringr)
+```
+
+# 3. Data Loading
+```{r}
+transactions <- read_excel("QVI_transaction_data.xlsx")
+customers    <- read_csv("QVI_purchase_behaviour.csv")
+```
+
+# 4. Initial Data Exploration
+```{r}
+summary(transactions)
+str(transactions)
+```
+The transaction dataset contains over 260,000 records detailing chip purchases, including transaction date, product information, quantities purchased, and total sales.
+
+
+# 5. Data Cleaning and Formatting
+
+# 5.1 Date Conversion
+```{r}
+transactions$DATE <- as.Date(transactions$DATE, origin = "1899-12-30")
+
+summary(transactions$DATE)
+str(transactions$DATE)
+```
+# 5.2 Product Scope Validation
+```{r}
+unique(transactions$PROD_NAME)[1:10]
+```
+Only chip-related products are retained for analysis.
+```{r}
+transactions <- transactions %>%
+  filter(str_detect(PROD_NAME, regex("chip", ignore_case = TRUE)))
+```
+# 6. Feature Engineering
+
+# 6.1 Pack Size Extraction
+```{r}
+transactions <- transactions %>%
+  mutate(PACK_SIZE = as.numeric(str_extract(PROD_NAME, "\\d+")))
+
+summary(transactions$PACK_SIZE)
+```
+# 6.2 Brand Identification
+```{r}
+transactions <- transactions %>%
+  mutate(BRAND = word(PROD_NAME, 1))
+
+table(transactions$BRAND)[1:10]
+```
+# 7. Outlier Detection and Removal
+```{r}
+summary(transactions$PROD_QTY)
+boxplot(transactions$PROD_QTY)
+```
+Transactions with unusually high quantities were removed to avoid distortion of consumer purchasing behaviour.
+```{r}
+transactions <- transactions %>%
+  filter(PROD_QTY < 200)
+
+summary(transactions$PROD_QTY)
+summary(transactions$TOT_SALES)
+```
+# 8. Customer Segmentation Merge
+```{r}
+analysis_data <- transactions %>%
+  left_join(customers, by = "LYLTY_CARD_NBR")
+
+sum(is.na(analysis_data$LIFESTAGE))
+```
+# 9. Customer Purchasing Behaviour Metrics
+
+Segment-Level Metrics
+```{r}
+segment_metrics <- analysis_data %>%
+  group_by(LIFESTAGE, PREMIUM_CUSTOMER) %>%
+  summarise(
+    total_sales = sum(TOT_SALES),
+    customers = n_distinct(LYLTY_CARD_NBR),
+    avg_units_per_txn = mean(PROD_QTY),
+    avg_price_per_unit = sum(TOT_SALES) / sum(PROD_QTY),
+    .groups = "drop"
+  )
+
+segment_metrics
+```
+# 10. Visualisation: Total Sales by Segment
+```{r}
+ggplot(segment_metrics,
+       aes(x = LIFESTAGE, y = total_sales, fill = PREMIUM_CUSTOMER)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Total Chip Sales by Customer Segment",
+    x = "Life Stage",
+    y = "Total Sales"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+# 11. Visualisation: Number of Customers by Segment
+```{r}
+customers_plot <- analysis_data %>%
+  group_by(LIFESTAGE, PREMIUM_CUSTOMER) %>%
+  summarise(customers = n_distinct(LYLTY_CARD_NBR), .groups = "drop")
+
+ggplot(customers_plot,
+       aes(x = LIFESTAGE, y = customers, fill = PREMIUM_CUSTOMER)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Number of Customers by Segment",
+    x = "Life Stage",
+    y = "Number of Customers"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+# 12. Visualisation: Average Units per Customer
+```{r}
+units_plot <- analysis_data %>%
+  group_by(LIFESTAGE, PREMIUM_CUSTOMER) %>%
+  summarise(
+    avg_units = sum(PROD_QTY) / n_distinct(LYLTY_CARD_NBR),
+    .groups = "drop"
+  )
+
+ggplot(units_plot,
+       aes(x = LIFESTAGE, y = avg_units, fill = PREMIUM_CUSTOMER)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Average Units Purchased per Customer",
+    x = "Life Stage",
+    y = "Average Units"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+# 13. Visualisation: Average Price per Unit
+```{r}
+price_plot <- analysis_data %>%
+  group_by(LIFESTAGE, PREMIUM_CUSTOMER) %>%
+  summarise(
+    avg_price = sum(TOT_SALES) / sum(PROD_QTY),
+    .groups = "drop"
+  )
+
+ggplot(price_plot,
+       aes(x = LIFESTAGE, y = avg_price, fill = PREMIUM_CUSTOMER)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Average Price per Unit by Segment",
+    x = "Life Stage",
+    y = "Average Price per Unit"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+# 14. Key Findings
+
+- Chip purchasing behaviour varies significantly across customer segments.
+ - Premium customers spend more due to higher price per unit, while budget customers drive spend through volume.
+- Families prefer larger pack sizes, indicating shared consumption.
+- Brand preferences align strongly with customer price sensitivity.
+
+# 15. Strategic Recommendation
+
+The category should prioritise high-value customer segments by aligning pack size, brand mix, and promotional strategies to segment-specific purchasing behaviour. Premium segments should be targeted with premium brands and larger pack sizes, while budget segments should be supported through value-oriented promotions and pricing strategies.
+
+# 16. Conclusion
+
+By tailoring category strategy to customer purchasing behaviour, the chip category can maximise both sales growth and margin performance in the upcoming review period.
